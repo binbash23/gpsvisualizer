@@ -44,7 +44,7 @@ Available options:
 | `-i`, `--interval` | `5` | Update interval in seconds |
 | `-z`, `--zoom` | `16` | Initial map zoom level (1 to 19) |
 | `-t`, `--tiles` | OpenStreetMap Germany | Map tile URL template |
-| `-o`, `--output` | `gpsd_spur.gpx` | GPX export destination |
+| `-o`, `--output` | `gpsd_track.gpx` | GPX export destination |
 | `-h`, `--help` | — | Show help |
 
 Example with a different host, update interval, and GPX output file:
@@ -55,7 +55,7 @@ python3 gpsvisualizer.py gpsd.local --port 2947 --interval 2 --output track.gpx
 
 ## Map and output files
 
-When gpsd provides a valid position fix, the program creates `gpsd_karte.html`
+When gpsd provides a valid position fix, the program creates `gpsd_map.html`
 in the current directory and opens it in a browser. The map polls the local
 `gpsd_status.json` file and displays the position, elevation, speed, estimated
 accuracy, and track points. Use the center button to recenter the map manually,
