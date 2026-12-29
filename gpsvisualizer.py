@@ -12,60 +12,60 @@ import webbrowser
 from pathlib import Path
 import folium
 
-AUSGABE_DATEI = Path("gpsd_karte.html")
-STATUS_DATEI = Path("gpsd_status.json")
-STANDARD_GPX_DATEI = Path("gpsd_spur.gpx")
-STANDARD_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+OUTPUT_FILE = Path("gpsd_map.html")
+STATUS_FILE = Path("gpsd_status.json")
+DEFAULT_GPX_FILE = Path("gpsd_track.gpx")
+DEFAULT_TILE_URL = "https://tile.openstreetmap.de/{z}/{x}/{y}.png"
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Liest Live-Daten von gpsd und aktualisiert eine normale OSM-Karte in Firefox per JSON-Polling."
+        description="Reads live data from gpsd and updates an OSM map in Firefox using JSON polling."
     )
     parser.add_argument(
         "host",
         nargs="?",
         default="127.0.0.1",
-        help="Hostname oder IP-Adresse des gpsd-Servers (Standard: 127.0.0.1)",
+        help="Hostname or IP address of the gpsd server (default: 127.0.0.1)",
     )
     parser.add_argument(
         "-p",
         "--port",
         type=int,
         default=2947,
-        help="TCP-Port von gpsd (Standard: 2947)",
+        help="gpsd TCP port (default: 2947)",
     )
     parser.add_argument(
         "-i",
         "--interval",
         type=float,
         default=5.0,
-        help="Aktualisierungsintervall in Sekunden (Standard: 5)",
+        help="Update interval in seconds (default: 5)",
     )
     parser.add_argument(
         "-z",
         "--zoom",
         type=int,
         default=16,
-        help="Start-Zoomstufe der Karte von 1 bis 19 (Standard: 16)",
+        help="Initial map zoom level from 1 to 19 (default: 16)",
     )
     parser.add_argument(
         "-t",
         "--tiles",
-        default=STANDARD_TILE_URL,
-        help=f"Tile-URL-Template (Standard: {STANDARD_TILE_URL})",
+        default=DEFAULT_TILE_URL,
+        help=f"Tile URL template (default: {DEFAULT_TILE_URL})",
     )
     parser.add_argument(
         "-o",
         "--output",
         type=Path,
-        default=STANDARD_GPX_DATEI,
-        help=f"Zieldatei für den GPX-Export (Standard: {STANDARD_GPX_DATEI})",
+        default=DEFAULT_GPX_FILE,
+        help=f"GPX export destination (default: {DEFAULT_GPX_FILE})",
     )
     return parser.parse_args()
 
 
-class LeiserHTTPHandler(http.server.SimpleHTTPRequestHandler):
+class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         return
 
@@ -75,8 +75,8 @@ class LeiserHTTPHandler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def starte_lokalen_server(verzeichnis: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
-    handler = functools.partial(LeiserHTTPHandler, directory=str(verzeichnis.resolve()))
+def start_local_server(directory: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
+    handler = functools.partial(QuietHTTPHandler, directory=str(directory.resolve()))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     port = int(server.server_address[1])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -84,13 +84,13 @@ def starte_lokalen_server(verzeichnis: Path) -> tuple[http.server.ThreadingHTTPS
     return server, port
 
 
-def verbinde_gpsd(host: str, port: int) -> socket.socket:
+def connect_gpsd(host: str, port: int) -> socket.socket:
     sock = socket.create_connection((host, port), timeout=10)
     sock.sendall(b'?WATCH={"enable":true,"json":true};\n')
     return sock
 
 
-def oeffne_in_firefox(url: str) -> None:
+def open_in_firefox(url: str) -> None:
     firefox = shutil.which("firefox")
     if firefox:
         subprocess.Popen(
@@ -102,30 +102,30 @@ def oeffne_in_firefox(url: str) -> None:
     webbrowser.open(url)
 
 
-def gpx_speichern(
-    gpx_punkte: list[tuple[float, float, float | None, str | None]],
-    datei: Path,
+def save_gpx(
+    gpx_points: list[tuple[float, float, float | None, str | None]],
+    file: Path,
 ) -> None:
-    if not gpx_punkte:
+    if not gpx_points:
         return
 
-    datei.parent.mkdir(parents=True, exist_ok=True)
-    zeilen = [
+    file.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<gpx version="1.1" creator="gpsd_stil_karte.py" xmlns="http://www.topografix.com/GPX/1/1">',
+        '<gpx version="1.1" creator="gpsvisualizer.py" xmlns="http://www.topografix.com/GPX/1/1">',
         "  <trk>",
-        "    <name>gpsd Spur</name>",
+        "    <name>gpsd Track</name>",
         "    <trkseg>",
     ]
-    for lat, lon, ele, zeit in gpx_punkte:
-        zeilen.append(f'      <trkpt lat="{lat:.8f}" lon="{lon:.8f}">')
-        if isinstance(ele, (int, float)):
-            zeilen.append(f"        <ele>{ele:.2f}</ele>")
-        if zeit:
-            zeilen.append(f"        <time>{html.escape(zeit)}</time>")
-        zeilen.append("      </trkpt>")
+    for lat, lon, elevation, timestamp in gpx_points:
+        lines.append(f'      <trkpt lat="{lat:.8f}" lon="{lon:.8f}">')
+        if isinstance(elevation, (int, float)):
+            lines.append(f"        <ele>{elevation:.2f}</ele>")
+        if timestamp:
+            lines.append(f"        <time>{html.escape(timestamp)}</time>")
+        lines.append("      </trkpt>")
 
-    zeilen.extend(
+    lines.extend(
         [
             "    </trkseg>",
             "  </trk>",
@@ -133,53 +133,53 @@ def gpx_speichern(
             "",
         ]
     )
-    datei.write_text("\n".join(zeilen), encoding="utf-8")
+    file.write_text("\n".join(lines), encoding="utf-8")
 
 
-def status_schreiben(spur: list[tuple[float, float]], daten: dict) -> None:
-    lat, lon = spur[-1]
-    epx = daten.get("epx")
-    epy = daten.get("epy")
+def write_status(track: list[tuple[float, float]], data: dict) -> None:
+    lat, lon = track[-1]
+    epx = data.get("epx")
+    epy = data.get("epy")
     radius = (
         float(max(epx, epy))
         if isinstance(epx, (int, float)) and isinstance(epy, (int, float))
         else None
     )
-    hoehe_roh = daten.get("altMSL", daten.get("alt"))
-    hoehe = float(hoehe_roh) if isinstance(hoehe_roh, (int, float)) else None
-    speed_roh = daten.get("speed")
+    elevation_raw = data.get("altMSL", data.get("alt"))
+    elevation = float(elevation_raw) if isinstance(elevation_raw, (int, float)) else None
+    speed_raw = data.get("speed")
     speed_kmh = (
-        float(speed_roh) * 3.6 if isinstance(speed_roh, (int, float)) else None
+        float(speed_raw) * 3.6 if isinstance(speed_raw, (int, float)) else None
     )
-    zeit = str(daten.get("time", "n/a"))
+    timestamp = str(data.get("time", "n/a"))
 
-    nutzlast = {
+    payload = {
         "lat": lat,
         "lon": lon,
         "radius": radius,
-        "hoehe": hoehe,
+        "elevation": elevation,
         "speed_kmh": speed_kmh,
-        "zeit": zeit,
-        "punkte": len(spur),
-        "spur": [[p[0], p[1]] for p in spur],
+        "time": timestamp,
+        "point_count": len(track),
+        "track": [[p[0], p[1]] for p in track],
     }
-    tmp_datei = STATUS_DATEI.with_suffix(".json.tmp")
-    tmp_datei.write_text(json.dumps(nutzlast), encoding="utf-8")
-    tmp_datei.replace(STATUS_DATEI)
+    tmp_file = STATUS_FILE.with_suffix(".json.tmp")
+    tmp_file.write_text(json.dumps(payload), encoding="utf-8")
+    tmp_file.replace(STATUS_FILE)
 
 
-def startseite_erstellen(
+def create_homepage(
     lat: float,
     lon: float,
     update_sekunden: float,
     zoom: int,
     tile_url: str,
 ) -> None:
-    zoom_sicher = max(1, min(19, zoom))
+    safe_zoom = max(1, min(19, zoom))
     poll_ms = max(250, int(round(update_sekunden * 1000)))
-    karte = folium.Map(
+    map = folium.Map(
         location=[lat, lon],
-        zoom_start=zoom_sicher,
+        zoom_start=safe_zoom,
         tiles=None,
         control_scale=True,
         scrollWheelZoom=True,
@@ -191,7 +191,7 @@ def startseite_erstellen(
         name="OpenStreetMap",
         max_zoom=19,
         referrerPolicy="strict-origin-when-cross-origin",
-    ).add_to(karte)
+    ).add_to(map)
 
     info_box = """
     <div id="gpsd-info-box" style="
@@ -207,10 +207,10 @@ def startseite_erstellen(
       font: 13px/1.45 system-ui, sans-serif;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
     ">
-      <div><b>Position:</b> <span id="gpsd-pos">lade...</span></div>
-      <div><b>Höhe:</b> <span id="gpsd-ele">n/a</span> &nbsp;|&nbsp; <b>Tempo:</b> <span id="gpsd-speed">n/a</span></div>
-      <div><b>Genauigkeit:</b> <span id="gpsd-acc">n/a</span> &nbsp;|&nbsp; <b>Punkte:</b> <span id="gpsd-count">0</span></div>
-      <div><b>Zeit (UTC):</b> <span id="gpsd-time">n/a</span></div>
+      <div><b>Position:</b> <span id="gpsd-pos">loading...</span></div>
+      <div><b>Elevation:</b> <span id="gpsd-ele">n/a</span> &nbsp;|&nbsp; <b>Speed:</b> <span id="gpsd-speed">n/a</span></div>
+      <div><b>Accuracy:</b> <span id="gpsd-acc">n/a</span> &nbsp;|&nbsp; <b>Points:</b> <span id="gpsd-count">0</span></div>
+      <div><b>Time (UTC):</b> <span id="gpsd-time">n/a</span></div>
       <div style="margin-top: 6px; display: flex; align-items: center; gap: 10px;">
         <button id="gpsd-follow-btn" type="button" style="
           padding: 3px 8px;
@@ -220,29 +220,29 @@ def startseite_erstellen(
           color: #111827;
           font: 12px system-ui, sans-serif;
           cursor: pointer;
-        ">Auf Position zentrieren</button>
+        ">Center on position</button>
         <label style="font: 12px system-ui, sans-serif; cursor: pointer; display: flex; align-items: center; gap: 4px;">
           <input id="gpsd-autofollow" type="checkbox">
-          Auto-Folgen
+          Auto-follow
         </label>
       </div>
     </div>
     """
-    karte.get_root().html.add_child(folium.Element(info_box))
+    map.get_root().html.add_child(folium.Element(info_box))
 
-    karten_var = karte.get_name()
+    map_var = map.get_name()
     polling_js = f"""
     <script>
       (function () {{
-        var letztePos = [{lat:.8f}, {lon:.8f}];
-        var initialisiert = false;
+        var lastPosition = [{lat:.8f}, {lon:.8f}];
+        var initialized = false;
         var map = null;
-        var spurLinie = null;
-        var kreis = null;
+        var trackLine = null;
+        var accuracyCircle = null;
         var marker = null;
 
-        function esc(wert) {{
-          return String(wert)
+        function escapeHtml(value) {{
+          return String(value)
             .replace(/&/g, "&amp;")
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;")
@@ -254,10 +254,10 @@ def startseite_erstellen(
           if (el) el.textContent = text;
         }}
 
-        function findeKarte() {{
-          var kandidat = window["{karten_var}"];
-          if (kandidat && typeof kandidat.setView === "function") {{
-            return kandidat;
+        function findMap() {{
+          var candidate = window["{map_var}"];
+          if (candidate && typeof candidate.setView === "function") {{
+            return candidate;
           }}
           for (var key in window) {{
             if (key.indexOf("map_") === 0) {{
@@ -270,18 +270,18 @@ def startseite_erstellen(
           return null;
         }}
 
-        function zentrieren() {{
-          if (!map) map = findeKarte();
+        function centerOnPosition() {{
+          if (!map) map = findMap();
           if (!map) return;
           map.stop();
-          map.setView(letztePos, map.getZoom(), {{ animate: false }});
+          map.setView(lastPosition, map.getZoom(), {{ animate: false }});
         }}
 
         function init() {{
-          if (initialisiert) return;
-          map = findeKarte();
+          if (initialized) return;
+          map = findMap();
           if (!map) return;
-          initialisiert = true;
+          initialized = true;
 
           var infoBox = document.getElementById("gpsd-info-box");
           if (infoBox && window.L && L.DomEvent) {{
@@ -290,13 +290,13 @@ def startseite_erstellen(
           }}
 
           var autoFollow = document.getElementById("gpsd-autofollow");
-          spurLinie = L.polyline([], {{
+          trackLine = L.polyline([], {{
             color: "#2563eb",
             weight: 3.5,
             opacity: 0.85
           }}).addTo(map);
 
-          marker = L.circleMarker(letztePos, {{
+          marker = L.circleMarker(lastPosition, {{
             radius: 7,
             color: "#ffffff",
             weight: 2,
@@ -315,15 +315,15 @@ def startseite_erstellen(
           if (btn) {{
             btn.addEventListener("click", function (ev) {{
               ev.stopPropagation();
-              zentrieren();
+              centerOnPosition();
             }});
           }}
 
-          aktualisieren();
-          setInterval(aktualisieren, {poll_ms});
+          update();
+          setInterval(update, {poll_ms});
         }}
 
-        async function aktualisieren() {{
+        async function update() {{
           if (!map) return;
           try {{
             var resp = await fetch("gpsd_status.json?_=" + Date.now(), {{
@@ -333,24 +333,24 @@ def startseite_erstellen(
             var d = await resp.json();
             if (typeof d.lat !== "number" || typeof d.lon !== "number") return;
 
-            letztePos = [d.lat, d.lon];
-            marker.setLatLng(letztePos);
+            lastPosition = [d.lat, d.lon];
+            marker.setLatLng(lastPosition);
 
             var autoFollow = document.getElementById("gpsd-autofollow");
             if (autoFollow && autoFollow.checked) {{
-              map.panTo(letztePos, {{ animate: true }});
+              map.panTo(lastPosition, {{ animate: true }});
             }}
 
-            if (Array.isArray(d.spur)) {{
-              spurLinie.setLatLngs(d.spur);
+            if (Array.isArray(d.track)) {{
+              trackLine.setLatLngs(d.track);
             }}
 
             var accText = typeof d.radius === "number"
               ? "±" + d.radius.toFixed(1) + " m"
               : "n/a";
             if (typeof d.radius === "number") {{
-              if (!kreis) {{
-                kreis = L.circle(letztePos, {{
+              if (!accuracyCircle) {{
+                accuracyCircle = L.circle(lastPosition, {{
                   radius: d.radius,
                   color: "#d97706",
                   weight: 1.5,
@@ -359,36 +359,36 @@ def startseite_erstellen(
                   fillOpacity: 0.15
                 }}).addTo(map);
               }} else {{
-                kreis.setLatLng(letztePos);
-                kreis.setRadius(d.radius);
+                accuracyCircle.setLatLng(lastPosition);
+                accuracyCircle.setRadius(d.radius);
               }}
-              kreis.bindTooltip("Geschätzte Abweichung: " + accText);
-            }} else if (kreis) {{
-              map.removeLayer(kreis);
-              kreis = null;
+              accuracyCircle.bindTooltip("Estimated deviation: " + accText);
+            }} else if (accuracyCircle) {{
+              map.removeLayer(accuracyCircle);
+              accuracyCircle = null;
             }}
 
             var posText = d.lat.toFixed(6) + ", " + d.lon.toFixed(6);
-            var eleText = typeof d.hoehe === "number"
-              ? d.hoehe.toFixed(1) + " m"
+            var elevationText = typeof d.elevation === "number"
+              ? d.elevation.toFixed(1) + " m"
               : "n/a";
             var speedText = typeof d.speed_kmh === "number"
               ? d.speed_kmh.toFixed(2) + " km/h"
               : "n/a";
-            var zeitText = d.zeit ? String(d.zeit) : "n/a";
+            var timeText = d.time ? String(d.time) : "n/a";
 
             setText("gpsd-pos", posText);
-            setText("gpsd-ele", eleText);
+            setText("gpsd-ele", elevationText);
             setText("gpsd-speed", speedText);
             setText("gpsd-acc", accText);
-            setText("gpsd-count", String(d.punkte || 0));
-            setText("gpsd-time", zeitText);
+            setText("gpsd-count", String(d.point_count || 0));
+            setText("gpsd-time", timeText);
 
             marker.bindPopup(
-              "<b>Position:</b> " + esc(posText) + "<br>" +
-              "<b>Höhe:</b> " + esc(eleText) + "<br>" +
-              "<b>Tempo:</b> " + esc(speedText) + "<br>" +
-              "<b>Zeit (UTC):</b> " + esc(zeitText),
+              "<b>Position:</b> " + escapeHtml(posText) + "<br>" +
+              "<b>Elevation:</b> " + escapeHtml(elevationText) + "<br>" +
+              "<b>Speed:</b> " + escapeHtml(speedText) + "<br>" +
+              "<b>Time (UTC):</b> " + escapeHtml(timeText),
               {{ maxWidth: 280 }}
             );
           }} catch (e) {{}}
@@ -402,81 +402,81 @@ def startseite_erstellen(
       }})();
     </script>
     """
-    karte.get_root().html.add_child(folium.Element(polling_js))
-    karte.get_root().header.add_child(
+    map.get_root().html.add_child(folium.Element(polling_js))
+    map.get_root().header.add_child(
         folium.Element('<meta name="referrer" content="strict-origin-when-cross-origin">')
     )
-    AUSGABE_DATEI.write_text(karte.get_root().render(), encoding="utf-8")
+    OUTPUT_FILE.write_text(map.get_root().render(), encoding="utf-8")
 
 
 def main() -> None:
     args = parse_args()
-    spur: list[tuple[float, float]] = []
-    gpx_punkte: list[tuple[float, float, float | None, str | None]] = []
-    browser_offen = False
-    letztes_update = 0.0
+    track: list[tuple[float, float]] = []
+    gpx_points: list[tuple[float, float, float | None, str | None]] = []
+    browser_open = False
+    last_update = 0.0
 
-    server, http_port = starte_lokalen_server(AUSGABE_DATEI.parent)
-    karten_url = f"http://127.0.0.1:{http_port}/{AUSGABE_DATEI.name}"
+    server, http_port = start_local_server(OUTPUT_FILE.parent)
+    map_url = f"http://127.0.0.1:{http_port}/{OUTPUT_FILE.name}"
 
     try:
-        with verbinde_gpsd(args.host, args.port) as sock:
+        with connect_gpsd(args.host, args.port) as sock:
             stream = sock.makefile("r", encoding="utf-8")
             print(
-                f"Verbunden mit gpsd auf {args.host}:{args.port} "
-                f"(Karte: {karten_url}, Start-Zoom: {args.zoom}, Polling: {args.interval}s, "
-                f"GPX: {args.output}, Strg+C zum Beenden)"
+                f"Connected to gpsd at {args.host}:{args.port} "
+                f"(map: {map_url}, initial zoom: {args.zoom}, polling: {args.interval}s, "
+                f"GPX: {args.output}, press Ctrl+C to stop)"
             )
 
-            for zeile in stream:
+            for line in stream:
                 try:
-                    paket = json.loads(zeile)
+                    packet = json.loads(line)
                 except json.JSONDecodeError:
                     continue
 
-                if paket.get("class") != "TPV" or paket.get("mode", 0) < 2:
+                if packet.get("class") != "TPV" or packet.get("mode", 0) < 2:
                     continue
 
-                lat = paket.get("lat")
-                lon = paket.get("lon")
+                lat = packet.get("lat")
+                lon = packet.get("lon")
                 if not isinstance(lat, (int, float)) or not isinstance(
                     lon, (int, float)
                 ):
                     continue
 
-                punkt = (lat, lon)
-                if not spur or spur[-1] != punkt:
-                    spur.append(punkt)
-                    ele_roh = paket.get("altMSL", paket.get("alt"))
-                    ele = (
-                        float(ele_roh)
-                        if isinstance(ele_roh, (int, float))
+                point = (lat, lon)
+                if not track or track[-1] != point:
+                    track.append(point)
+                    elevation_raw = packet.get("altMSL", packet.get("alt"))
+                    elevation = (
+                        float(elevation_raw)
+                        if isinstance(elevation_raw, (int, float))
                         else None
                     )
-                    zeit_roh = paket.get("time")
-                    zeit = str(zeit_roh) if zeit_roh else None
-                    gpx_punkte.append((lat, lon, ele, zeit))
+                    timestamp_raw = packet.get("time")
+                    timestamp = str(timestamp_raw) if timestamp_raw else None
+                    gpx_points.append((lat, lon, elevation, timestamp))
 
-                jetzt = time.monotonic()
-                if jetzt - letztes_update >= args.interval:
-                    status_schreiben(spur, paket)
-                    letztes_update = jetzt
-                    print(f"Fix: {lat:.6f}, {lon:.6f} (Punkte: {len(spur)})")
+                now = time.monotonic()
+                if now - last_update >= args.interval:
+                    write_status(track, packet)
+                    last_update = now
+                    print(f"Fix: {lat:.6f}, {lon:.6f} (points: {len(track)})")
 
-                    if not browser_offen:
-                        startseite_erstellen(
+                    if not browser_open:
+                        create_homepage(
                             lat, lon, args.interval, args.zoom, args.tiles
                         )
-                        oeffne_in_firefox(karten_url)
-                        browser_offen = True
+                        open_in_firefox(map_url)
+                        browser_open = True
     except KeyboardInterrupt:
-        print("\nBeendet.")
+        print("\nStopped.")
     finally:
         server.shutdown()
         server.server_close()
-        if gpx_punkte:
-            gpx_speichern(gpx_punkte, args.output)
-            print(f"GPX gespeichert: {args.output} ({len(gpx_punkte)} Punkte)")
+        if gpx_points:
+            save_gpx(gpx_points, args.output)
+            print(f"GPX saved: {args.output} ({len(gpx_points)} points)")
 
 
 if __name__ == "__main__":
