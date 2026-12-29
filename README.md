@@ -19,7 +19,7 @@ python3 -m pip install folium
 ```
 
 Make sure `gpsd` is running and providing position data. By default, the
-program connects to `127.0.0.1` on port `2947`.
+program connects to `localhost` on port `2947`.
 
 ## Usage
 
@@ -39,7 +39,7 @@ Available options:
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `host` | `127.0.0.1` | gpsd server hostname or IP address |
+| `host` | `localhost` | gpsd server hostname or IP address |
 | `-p`, `--port` | `2947` | gpsd TCP port |
 | `-i`, `--interval` | `5` | Update interval in seconds |
 | `-z`, `--zoom` | `16` | Initial map zoom level (1 to 19) |

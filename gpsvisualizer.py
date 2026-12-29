@@ -25,8 +25,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "host",
         nargs="?",
-        default="127.0.0.1",
-        help="Hostname or IP address of the gpsd server (default: 127.0.0.1)",
+        default="localhost",
+        help="Hostname or IP address of the gpsd server (default: localhost)",
     )
     parser.add_argument(
         "-p",
